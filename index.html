@@ -186,6 +186,9 @@
   .wa-note{font-size:12.5px;color:var(--st-warn);margin:-4px 0 10px;}
   .wa-actions{display:flex;gap:10px;margin-top:6px;flex-wrap:wrap;}
   .wa-actions .btn{flex:1;}
+  .wa-types{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+  .wa-type{padding:7px 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink-dim);font-size:12.5px;font-weight:600;cursor:pointer;}
+  .wa-type.active{border-color:#25D366;color:var(--ink);background:var(--surface-2);}
   @media (max-width:420px){ #tm-wa .wa-lbl{display:none;} }
 
   .empty-state{text-align:center;padding:56px 20px;color:var(--ink-dim);}
@@ -366,7 +369,7 @@
   var TRASH_DAYS = 30;
 
   function defaultState(){
-    return {shopName:"", shopPhone:"", shopAddress:"", password:"", pickupDays:15,
+    return {shopName:"", shopPhone:"", msgPhone:"", shopAddress:"", password:"", pickupDays:15,
             nextTicketNum:1, tickets:[], trash:[]};
   }
 
@@ -402,7 +405,7 @@
   function rowsFromState(s){
     var rows = {};
     rows["__ayarlar"] = {id:"__ayarlar", tur:"ayarlar", veri:{
-      shopName:s.shopName||"", shopPhone:s.shopPhone||"", shopAddress:s.shopAddress||"",
+      shopName:s.shopName||"", shopPhone:s.shopPhone||"", msgPhone:s.msgPhone||"", shopAddress:s.shopAddress||"",
       pickupDays:s.pickupDays||15, nextTicketNum:s.nextTicketNum||1
     }};
     (s.trash||[]).forEach(function(t){ if(t && t.id) rows[t.id] = {id:t.id, tur:"cop", veri:t}; });
@@ -486,7 +489,7 @@
       list.forEach(function(r){
         if(r.tur === "ayarlar"){
           var v = r.veri || {};
-          ["shopName","shopPhone","shopAddress","pickupDays","nextTicketNum"].forEach(function(k){ if(v[k] !== undefined) s[k] = v[k]; });
+          ["shopName","shopPhone","msgPhone","shopAddress","pickupDays","nextTicketNum"].forEach(function(k){ if(v[k] !== undefined) s[k] = v[k]; });
         } else if(r.tur === "kayit") s.tickets.push(r.veri);
         else if(r.tur === "cop") s.trash.push(r.veri);
         map[r.id] = stableStringify({id:r.id, tur:r.tur, veri:r.veri});
@@ -542,6 +545,7 @@
     if(!s.trash) s.trash = [];
     delete s.stock; delete s.nextStockNum;
     s.shopPhone = s.shopPhone || "";
+    s.msgPhone = s.msgPhone || "";
     s.shopAddress = s.shopAddress || "";
     s.pickupDays = Number(s.pickupDays) > 0 ? Number(s.pickupDays) : 15;
     s.noPassword = !!s.noPassword;
@@ -1517,12 +1521,12 @@
   }
 
   var WA_TYPES = [
-    {key:"beklemede",        label:"Cihaz teslim alındı"},
-    {key:"tamirde",          label:"Onarıma alındı"},
+    {key:"beklemede",        label:"Servise alındı"},
+    {key:"tamirde",          label:"Tamirde"},
     {key:"fiyat_onayi",      label:"Fiyat onayı"},
     {key:"parca_bekleniyor", label:"Parça bekleniyor"},
-    {key:"hazir",            label:"Cihaz hazır"},
-    {key:"teslim_edildi",    label:"Teslim edildi, teşekkür"}
+    {key:"hazir",            label:"Hazır"},
+    {key:"teslim_edildi",    label:"Teslim edildi"}
   ];
 
   function waTemplate(t, type){
@@ -1534,7 +1538,8 @@
     var selam = ad ? "Merhaba " + ad + ", " : "Merhaba, ";
     var tutar = revenueOf(t);
     var kayit = t.id ? " Kayıt no: " + t.id + "." : "";
-    var imza = "\n\n" + (state.shopName || CFG.shopName || "") + (state.shopPhone ? " · " + state.shopPhone : "");
+    var tel = state.msgPhone || CFG.messagePhone || state.shopPhone || "";
+    var imza = "\n\n" + (state.shopName || CFG.shopName || "") + (tel ? " · " + tel : "");
     if(type === "hazir"){
       return selam + cihazin + " onarımı tamamlandı, teslim almak için sizi bekliyoruz." + kayit +
         (tutar ? " Tutar: " + fmtMoney(tutar) + "." : "") + imza;
@@ -1566,15 +1571,15 @@
     if(!num){ toast("Önce müşterinin telefon numarasını yaz."); return; }
     var ex = document.querySelector(".confirm-overlay"); if(ex) ex.remove();
     var startType = WA_TYPES.some(function(x){ return x.key === t.status; }) ? t.status : "beklemede";
-    var opts = WA_TYPES.map(function(x){
-      return '<option value="'+x.key+'"'+(x.key===startType?' selected':'')+'>'+esc(x.label)+'</option>';
+    var chips = WA_TYPES.map(function(x){
+      return '<button type="button" class="wa-type'+(x.key===startType?' active':'')+'" data-type="'+x.key+'">'+esc(x.label)+'</button>';
     }).join('');
     document.body.insertAdjacentHTML("beforeend",
       '<div class="confirm-overlay"><div class="confirm-box" role="dialog" aria-modal="true">'+
         '<h3>Müşteriye haber ver</h3>'+
         '<p style="margin-bottom:12px;">'+esc(t.customerName)+' · +'+esc(num)+'</p>'+
         (unsaved ? '<div class="wa-note">Bu kayıttaki değişiklikler henüz kaydedilmedi. Mesajdan sonra Kaydet\'e basmayı unutma.</div>' : '')+
-        '<div class="field"><label>Mesaj</label><select id="wa-type">'+opts+'</select></div>'+
+        '<div class="field"><label>Hangi mesaj?</label><div class="wa-types" id="wa-types">'+chips+'</div></div>'+
         '<div class="field"><textarea id="wa-text" style="min-height:150px;">'+esc(waTemplate(t, startType))+'</textarea></div>'+
         '<div class="wa-actions">'+
           '<button class="btn btn-ghost" id="wa-close">Kapat</button>'+
@@ -1584,7 +1589,6 @@
       '</div></div>');
     var ov = document.querySelector(".confirm-overlay");
     var ta = document.getElementById("wa-text");
-    var sel = document.getElementById("wa-type");
     var link = document.getElementById("wa-go");
     var sms = document.getElementById("wa-sms");
     function sync(){
@@ -1593,7 +1597,12 @@
     }
     sync();
     ta.addEventListener("input", sync);
-    sel.addEventListener("change", function(){ ta.value = waTemplate(t, sel.value); sync(); });
+    ov.querySelectorAll(".wa-type").forEach(function(b){
+      b.addEventListener("click", function(){
+        ov.querySelectorAll(".wa-type").forEach(function(x){ x.classList.toggle("active", x === b); });
+        ta.value = waTemplate(t, b.dataset.type); sync();
+      });
+    });
     function close(){ ov.remove(); }
     document.getElementById("wa-close").addEventListener("click", close);
     link.addEventListener("click", function(){ setTimeout(close, 400); });
@@ -1629,7 +1638,7 @@
   function downloadBackup(){
     var payload = {
       format:"tamirhane-yedek", version:1, createdAt: todayISO(),
-      shopName: state.shopName, shopPhone: state.shopPhone, shopAddress: state.shopAddress,
+      shopName: state.shopName, shopPhone: state.shopPhone, msgPhone: state.msgPhone, shopAddress: state.shopAddress,
       nextTicketNum: state.nextTicketNum, pickupDays: state.pickupDays, tickets: state.tickets, trash: state.trash
     };
     offerFile("tamirhane-yedek-"+stamp()+".json", JSON.stringify(payload,null,2),
@@ -1670,6 +1679,7 @@
           state.nextTicketNum = data.nextTicketNum || (data.tickets.length + 1);
           if(data.shopName) state.shopName = data.shopName;
           if(data.shopPhone) state.shopPhone = data.shopPhone;
+          if(data.msgPhone) state.msgPhone = data.msgPhone;
           if(data.shopAddress) state.shopAddress = data.shopAddress;
           migrate(state);
           saveState();
@@ -1689,6 +1699,8 @@
       '<div class="settings-card"><h3>Dükkan Bilgileri</h3>'+
         '<div class="field"><label>Dükkan Adı</label><input id="st-name" type="text" value="'+esc(state.shopName)+'"></div>'+
         '<div class="field"><label>Telefon</label><input id="st-phone" type="tel" value="'+esc(state.shopPhone||"")+'"></div>'+
+        '<div class="field"><label>Müşteri Mesajlarındaki Telefon</label><input id="st-msgphone" type="tel" value="'+esc(state.msgPhone||"")+'" placeholder="'+esc(CFG.messagePhone||state.shopPhone||"0531 000 00 00")+'">'+
+          '<div class="field-hint">WhatsApp ve SMS mesajlarının altına yazılan numara. Boş bırakırsan '+(CFG.messagePhone?esc(CFG.messagePhone):'yukarıdaki telefon')+' yazılır.</div></div>'+
         '<div class="field"><label>Adres</label><input id="st-addr" type="text" value="'+esc(state.shopAddress||"")+'"></div>'+
         '<div class="field"><label>Teslim Alma Süresi (gün)</label><input id="st-pickup" type="number" min="1" max="365" value="'+(state.pickupDays||15)+'"></div>'+
         '<div class="field-hint">İlk üç bilgi fişin başlığında görünür. Teslim alma süresi ise fişin altındaki saklama koşulları maddesinde geçer.</div>'+
@@ -1722,6 +1734,7 @@
     if(sv) sv.addEventListener("click", function(){
       state.shopName = document.getElementById("st-name").value.trim() || state.shopName;
       state.shopPhone = document.getElementById("st-phone").value.trim();
+      var mp = document.getElementById("st-msgphone"); if(mp) state.msgPhone = mp.value.trim();
       state.shopAddress = document.getElementById("st-addr").value.trim();
       var pd = parseInt(document.getElementById("st-pickup").value,10);
       state.pickupDays = (pd > 0 && pd <= 365) ? pd : 15;
