@@ -179,6 +179,14 @@
   .trash-row > div:first-child{flex:1;min-width:0;}
   .trash-actions{display:flex;gap:6px;flex:none;}
   .btn-icon.wa:hover{color:#25D366;border-color:#25D366;}
+  .btn-wa{background:#25D366;color:#fff;border:1px solid #25D366;}
+  .btn-wa:hover{filter:brightness(1.05);}
+  .btn-wa:disabled{background:transparent;color:var(--ink-dim);border-color:var(--line);cursor:not-allowed;}
+  .btn-wa svg{flex:none;}
+  .wa-note{font-size:12.5px;color:var(--st-warn);margin:-4px 0 10px;}
+  .wa-actions{display:flex;gap:10px;margin-top:6px;flex-wrap:wrap;}
+  .wa-actions .btn{flex:1;}
+  @media (max-width:420px){ #tm-wa .wa-lbl{display:none;} }
 
   .empty-state{text-align:center;padding:56px 20px;color:var(--ink-dim);}
   .empty-state svg{margin-bottom:12px;opacity:.5;}
@@ -997,7 +1005,7 @@
         '</div>'+
         '<div class="modal-foot">'+
           (isNew?'':'<button class="btn-icon" id="tm-print" title="A4 servis fişi yazdır" aria-label="Yazdır">'+icon("printer")+'</button>')+
-          (isNew?'':'<button class="btn-icon wa" id="tm-wa" title="WhatsApp ile bilgilendir" aria-label="WhatsApp">'+icon("whatsapp")+'</button>')+
+          (isNew?'':'<button class="btn btn-wa btn-small" id="tm-wa" title="Müşteriye WhatsApp\'tan haber ver" aria-label="WhatsApp\'tan haber ver"'+(waNumber(t.customerPhone)?'':' disabled')+'>'+icon("whatsapp")+'<span class="wa-lbl">Haber ver</span></button>')+
           (!isNew && !readOnly ? '<button class="btn btn-danger btn-small" id="tm-del">Sil</button>':'')+
           (readOnly?'<button class="btn btn-ghost" id="tm-close2">Kapat</button>':'<button class="btn btn-primary" id="tm-save">'+(isNew?"Kaydı Oluştur":"Kaydet")+'</button>')+
         '</div>'+
@@ -1097,7 +1105,11 @@
     if(pr) pr.addEventListener("click", function(){ readTicketForm(); openSlipPreview(draftTicket); });
 
     var wa = document.getElementById("tm-wa");
-    if(wa) wa.addEventListener("click", function(){ readTicketForm(); openWhatsApp(draftTicket); });
+    if(wa){
+      wa.addEventListener("click", function(){ readTicketForm(); openWhatsApp(draftTicket, isDirty()); });
+      var waPh = document.getElementById("tm-phone");
+      if(waPh) waPh.addEventListener("input", function(){ wa.disabled = !waNumber(waPh.value); });
+    }
 
     var del = document.getElementById("tm-del");
     if(del) del.addEventListener("click", function(){
@@ -1489,65 +1501,103 @@
     });
   }
 
-  /* ---------------- WhatsApp bilgilendirme ---------------- */
+  /* ---------------- WhatsApp / SMS bilgilendirme ---------------- */
 
+  /* "0532 123 45 67", "532...", "+90 532...", "0090 532..." → "905321234567".
+     Alana iki numara yazılmışsa ("0532... / 0533...") ilki alınır. */
   function waNumber(phone){
-    var d = String(phone||"").replace(/\D/g,"");
+    var first = String(phone||"").split(/[\/,;|]| veya /i)[0];
+    var d = first.replace(/\D/g,"");
     if(!d) return "";
-    if(d.indexOf("90") === 0 && d.length >= 12) return d;
+    if(d.indexOf("00") === 0) d = d.slice(2);
+    if(d.indexOf("90") === 0 && d.length === 12) return d;
     if(d.indexOf("0") === 0) d = d.slice(1);
     if(d.length === 10) return "90"+d;
-    return d;
+    return d.length >= 10 ? d : "";
   }
 
-  function waTemplate(t){
-    var cihaz = [t.deviceBrand, t.deviceModel].filter(Boolean).join(" ");
-    var ad = (t.customerName||"").split(" ")[0] || "Merhaba";
-    var tutar = fmtMoney(revenueOf(t));
-    var imza = "\n\n" + state.shopName + (state.shopPhone ? " · " + state.shopPhone : "");
-    if(t.status === "hazir"){
-      return "Merhaba "+ad+", "+cihaz+" cihazınızın onarımı tamamlandı, teslim almak için sizi bekliyoruz. "+
-        "Kayıt no: "+t.id+" · Tutar: "+tutar+"."+imza;
+  var WA_TYPES = [
+    {key:"beklemede",        label:"Cihaz teslim alındı"},
+    {key:"tamirde",          label:"Onarıma alındı"},
+    {key:"fiyat_onayi",      label:"Fiyat onayı"},
+    {key:"parca_bekleniyor", label:"Parça bekleniyor"},
+    {key:"hazir",            label:"Cihaz hazır"},
+    {key:"teslim_edildi",    label:"Teslim edildi, teşekkür"}
+  ];
+
+  function waTemplate(t, type){
+    type = type || t.status;
+    var cihaz = [t.deviceBrand, t.deviceModel].map(function(x){ return String(x||"").trim(); }).filter(Boolean).join(" ");
+    var cihazi = cihaz ? cihaz + " cihazınız" : "Cihazınız";
+    var cihazin = cihaz ? cihaz + " cihazınızın" : "Cihazınızın";
+    var ad = String(t.customerName||"").trim().split(/\s+/)[0];
+    var selam = ad ? "Merhaba " + ad + ", " : "Merhaba, ";
+    var tutar = revenueOf(t);
+    var kayit = t.id ? " Kayıt no: " + t.id + "." : "";
+    var imza = "\n\n" + (state.shopName || CFG.shopName || "") + (state.shopPhone ? " · " + state.shopPhone : "");
+    if(type === "hazir"){
+      return selam + cihazin + " onarımı tamamlandı, teslim almak için sizi bekliyoruz." + kayit +
+        (tutar ? " Tutar: " + fmtMoney(tutar) + "." : "") + imza;
     }
-    if(t.status === "teslim_edildi"){
-      return "Merhaba "+ad+", "+cihaz+" cihazınız teslim edilmiştir. Bizi tercih ettiğiniz için teşekkür ederiz."+imza;
+    if(type === "fiyat_onayi"){
+      var ariza = String(t.issue||"").trim();
+      return selam + cihazin + " incelemesi tamamlandı." +
+        (ariza ? " Tespit: " + ariza + "." : "") +
+        " Onarım ücreti " + (tutar ? fmtMoney(tutar) : "… ₺") + " olacaktır." +
+        " Onaylıyorsanız bu mesaja \"Onaylıyorum\" yazmanız yeterli, onayınızla işleme başlayacağız." + kayit + imza;
     }
-    if(t.status === "parca_bekleniyor"){
-      return "Merhaba "+ad+", "+cihaz+" cihazınız için gerekli parça sipariş edildi. Parça gelir gelmez işleme alıp sizi bilgilendireceğiz. "+
-        "Kayıt no: "+t.id+"."+imza;
+    if(type === "teslim_edildi"){
+      return selam + cihazi + " teslim edilmiştir. Bizi tercih ettiğiniz için teşekkür ederiz." + imza;
     }
-    if(t.status === "tamirde"){
-      return "Merhaba "+ad+", "+cihaz+" cihazınız onarıma alınmıştır. Tamamlandığında sizi bilgilendireceğiz. "+
-        "Kayıt no: "+t.id+"."+imza;
+    if(type === "parca_bekleniyor"){
+      return selam + cihazi + " için gerekli parça sipariş edildi. Parça gelir gelmez işleme alıp sizi bilgilendireceğiz." + kayit + imza;
     }
-    return "Merhaba "+ad+", "+cihaz+" cihazınız servisimize teslim alınmıştır. Kayıt no: "+t.id+
-      ". İnceleme sonrası fiyat bilgisi için sizi arayacağız."+imza;
+    if(type === "tamirde"){
+      return selam + cihazi + " onarıma alınmıştır. Tamamlandığında sizi bilgilendireceğiz." + kayit + imza;
+    }
+    return selam + cihazi + " servisimize teslim alınmıştır." + kayit +
+      " İnceleme sonrası fiyat bilgisi için size ulaşacağız." + imza;
   }
 
-  function openWhatsApp(t){
+  function isMobileDevice(){ return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent||""); }
+
+  function openWhatsApp(t, unsaved){
     var num = waNumber(t.customerPhone);
-    if(!num){ toast("Bu kayıtta telefon numarası yok."); return; }
+    if(!num){ toast("Önce müşterinin telefon numarasını yaz."); return; }
     var ex = document.querySelector(".confirm-overlay"); if(ex) ex.remove();
+    var startType = WA_TYPES.some(function(x){ return x.key === t.status; }) ? t.status : "beklemede";
+    var opts = WA_TYPES.map(function(x){
+      return '<option value="'+x.key+'"'+(x.key===startType?' selected':'')+'>'+esc(x.label)+'</option>';
+    }).join('');
     document.body.insertAdjacentHTML("beforeend",
-      '<div class="confirm-overlay"><div class="confirm-box">'+
-        '<h3>WhatsApp ile bilgilendir</h3>'+
+      '<div class="confirm-overlay"><div class="confirm-box" role="dialog" aria-modal="true">'+
+        '<h3>Müşteriye haber ver</h3>'+
         '<p style="margin-bottom:12px;">'+esc(t.customerName)+' · +'+esc(num)+'</p>'+
-        '<div class="field"><textarea id="wa-text" style="min-height:150px;">'+esc(waTemplate(t))+'</textarea></div>'+
-        '<div class="confirm-actions" style="margin-top:6px;">'+
+        (unsaved ? '<div class="wa-note">Bu kayıttaki değişiklikler henüz kaydedilmedi. Mesajdan sonra Kaydet\'e basmayı unutma.</div>' : '')+
+        '<div class="field"><label>Mesaj</label><select id="wa-type">'+opts+'</select></div>'+
+        '<div class="field"><textarea id="wa-text" style="min-height:150px;">'+esc(waTemplate(t, startType))+'</textarea></div>'+
+        '<div class="wa-actions">'+
           '<button class="btn btn-ghost" id="wa-close">Kapat</button>'+
-          '<a class="btn btn-primary" id="wa-go" target="_blank" rel="noopener" href="#">WhatsApp’ta Aç</a>'+
+          (isMobileDevice() ? '<a class="btn btn-ghost" id="wa-sms" href="#">SMS</a>' : '')+
+          '<a class="btn btn-wa" id="wa-go" target="_blank" rel="noopener" href="#">'+icon("whatsapp")+'WhatsApp’ta Aç</a>'+
         '</div>'+
       '</div></div>');
     var ov = document.querySelector(".confirm-overlay");
     var ta = document.getElementById("wa-text");
+    var sel = document.getElementById("wa-type");
     var link = document.getElementById("wa-go");
-    function sync(){ link.href = "https://wa.me/"+num+"?text="+encodeURIComponent(ta.value); }
+    var sms = document.getElementById("wa-sms");
+    function sync(){
+      link.href = "https://wa.me/"+num+"?text="+encodeURIComponent(ta.value);
+      if(sms) sms.href = "sms:+"+num+"?&body="+encodeURIComponent(ta.value);
+    }
     sync();
     ta.addEventListener("input", sync);
+    sel.addEventListener("change", function(){ ta.value = waTemplate(t, sel.value); sync(); });
     function close(){ ov.remove(); }
     document.getElementById("wa-close").addEventListener("click", close);
-    ov.addEventListener("click", function(e){ if(e.target===ov) close(); });
     link.addEventListener("click", function(){ setTimeout(close, 400); });
+    if(sms) sms.addEventListener("click", function(){ setTimeout(close, 400); });
   }
 
   /* ---------------- yedekleme ---------------- */
