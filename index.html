@@ -246,6 +246,9 @@
   .status-choices{display:flex;flex-wrap:wrap;gap:6px;}
   .status-choice{padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink-dim);display:flex;align-items:center;gap:6px;}
   .status-choice .dot{width:7px;height:7px;border-radius:50%;}
+  .hitap-choices{display:flex;gap:6px;}
+  .hitap-choice{padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink-dim);}
+  .hitap-choice.active{background:var(--surface-2);border-color:var(--accent);color:var(--ink);}
   .status-choice.active{background:var(--surface-2);border-color:var(--accent);color:var(--ink);}
   .part-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px;}
   .part-row:last-child{border-bottom:none;}
@@ -974,6 +977,10 @@
           (isNew?'':'<fieldset><legend>Durum</legend><div class="status-choices">'+statusChoices+'</div></fieldset>')+
           '<fieldset><legend>Müşteri</legend>'+
             '<div class="field"><label>Ad Soyad</label><input id="tm-name" type="text" value="'+esc(t.customerName)+'"></div>'+
+            '<div class="field"><label>Hitap (mesajlarda)</label><div class="hitap-choices">'+
+              [["bey","Bey"],["hanim","Hanım"]].map(function(h){
+                return '<button type="button" class="hitap-choice'+(t.hitap===h[0]?" active":"")+'" data-hitap="'+h[0]+'"'+(readOnly?' disabled':'')+'>'+h[1]+'</button>';
+              }).join('')+'</div></div>'+
             '<div class="field"><label>Telefon</label><input id="tm-phone" type="tel" value="'+esc(t.customerPhone)+'" placeholder="05xx xxx xx xx"></div>'+
           '</fieldset>'+
           '<fieldset><legend>Cihaz</legend>'+
@@ -1025,6 +1032,17 @@
     ov.addEventListener("input", function(){ readTicketForm(); storeDraft(); });
     storeDraft();
     var c2 = document.getElementById("tm-close2"); if(c2) c2.addEventListener("click", closeModal);
+
+    /* Hitap: bir kez dokun seç, tekrar dokun kaldır. Seçilmezse mesaj isimsiz "Merhaba," ile başlar. */
+    ov.querySelectorAll(".hitap-choice").forEach(function(b){
+      b.addEventListener("click", function(){
+        readTicketForm();
+        var v = draftTicket.hitap === b.dataset.hitap ? "" : b.dataset.hitap;
+        if(v) draftTicket.hitap = v; else delete draftTicket.hitap;
+        ov.querySelectorAll(".hitap-choice").forEach(function(x){ x.classList.toggle("active", x.dataset.hitap === v); });
+        storeDraft();
+      });
+    });
 
     ov.querySelectorAll(".status-choice").forEach(function(b){
       b.addEventListener("click", function(){ readTicketForm(); draftTicket.status = b.dataset.status; renderTicketModal(); });
@@ -1573,8 +1591,11 @@
     var cihaz = [t.deviceBrand, t.deviceModel].map(function(x){ return String(x||"").trim(); }).filter(Boolean).join(" ");
     var cihazi = cihaz ? cihaz + " cihazınız" : "Cihazınız";
     var cihazin = cihaz ? cihaz + " cihazınızın" : "Cihazınızın";
+    /* İsme bakıp cinsiyet tahmin edilmez; hitabı kayıtta dükkan seçer. */
     var ad = String(t.customerName||"").trim().split(/\s+/)[0];
-    var selam = ad ? "Merhaba " + ad + ", " : "Merhaba, ";
+    var selam = "Merhaba, ";
+    if(t.hitap === "bey") selam = ad ? "Merhaba " + ad + " Bey, " : "Merhaba Beyefendi, ";
+    else if(t.hitap === "hanim") selam = ad ? "Merhaba " + ad + " Hanım, " : "Merhaba Hanımefendi, ";
     var tutar = revenueOf(t);
     var kayit = t.id ? " Kayıt no: " + t.id + "." : "";
     var tel = state.msgPhone || CFG.messagePhone || state.shopPhone || "";
