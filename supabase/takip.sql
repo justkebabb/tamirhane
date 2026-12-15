@@ -54,5 +54,7 @@ $$;
 
 revoke all on function public.takip_durumu(text) from public;
 grant execute on function public.takip_durumu(text) to anon, authenticated;
-revoke all on function public.yeni_takip_anahtari() from public, anon, authenticated;
+revoke all on function public.yeni_takip_anahtari() from public, anon;
+-- Kaydederken tetikleyici bu fonksiyonu dükkan hesabıyla çağırır; bu yetki olmazsa kayıt kaydedilmez.
+grant execute on function public.yeni_takip_anahtari() to authenticated;
 revoke all on function public.kayitlar_takip_koru() from public, anon, authenticated;
