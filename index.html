@@ -1601,28 +1601,29 @@
     var tel = state.msgPhone || CFG.messagePhone || state.shopPhone || "";
     var imza = "\n\n" + (state.shopName || CFG.shopName || "") + (tel ? " · " + tel : "");
     var takip = link ? "\n\nCihazınızın durumunu buradan takip edebilirsiniz:\n" + link : "";
+    /* Kayıttaki arıza tanımı her mesajda ayrı satırda; boşsa satır hiç yazılmaz. */
+    var ariza = String(t.issue||"").trim().replace(/\s*\n\s*/g, " ");
+    var arz = ariza ? "\nArıza tanımı: " + ariza : "";
     if(type === "hazir"){
       return selam + cihazin + " onarımı tamamlandı, teslim almak için sizi bekliyoruz." + kayit +
-        (tutar ? " Tutar: " + fmtMoney(tutar) + "." : "") + imza;
+        (tutar ? " Tutar: " + fmtMoney(tutar) + "." : "") + arz + imza;
     }
     if(type === "fiyat_onayi"){
-      var ariza = String(t.issue||"").trim();
       return selam + cihazin + " incelemesi tamamlandı." +
-        (ariza ? " Tespit: " + ariza + "." : "") +
         " Onarım ücreti " + (tutar ? fmtMoney(tutar) : "… ₺") + " olacaktır." +
-        " Onaylıyorsanız bu mesaja \"Onaylıyorum\" yazmanız yeterli, onayınızla işleme başlayacağız." + kayit + takip + imza;
+        " Onaylıyorsanız bu mesaja \"Onaylıyorum\" yazmanız yeterli, onayınızla işleme başlayacağız." + kayit + arz + takip + imza;
     }
     if(type === "teslim_edildi"){
-      return selam + cihazi + " teslim edilmiştir. Bizi tercih ettiğiniz için teşekkür ederiz." + imza;
+      return selam + cihazi + " teslim edilmiştir. Bizi tercih ettiğiniz için teşekkür ederiz." + arz + imza;
     }
     if(type === "parca_bekleniyor"){
-      return selam + cihazi + " için gerekli parça sipariş edildi. Parça gelir gelmez işleme alıp sizi bilgilendireceğiz." + kayit + takip + imza;
+      return selam + cihazi + " için gerekli parça sipariş edildi. Parça gelir gelmez işleme alıp sizi bilgilendireceğiz." + kayit + arz + takip + imza;
     }
     if(type === "tamirde"){
-      return selam + cihazi + " onarıma alınmıştır. Tamamlandığında sizi bilgilendireceğiz." + kayit + takip + imza;
+      return selam + cihazi + " onarıma alınmıştır. Tamamlandığında sizi bilgilendireceğiz." + kayit + arz + takip + imza;
     }
     return selam + cihazi + " servisimize teslim alınmıştır. Hazır olduğunda size geri dönüş sağlanacaktır." + kayit +
-      takip + imza;
+      arz + takip + imza;
   }
 
   function isMobileDevice(){ return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent||""); }
