@@ -6,6 +6,7 @@
 - **Kayıtlar:** Supabase (ücretsiz plan), yalnızca dükkan hesabıyla giriş yapan görebilir.
 - **Dolar kuru:** `.github/workflows/kur.yml` her iş günü Merkez Bankası'nın döviz satış kurunu `kur.json`'a yazar. Uygulama bu dosyayı okur; alınamazsa kur elle girilir.
 - **Yazdır:** Normal tarayıcıda yazıcı penceresini doğrudan açar.
+- **Müşteri takip linki:** "Haber ver" mesajlarındaki link `takip.html`'i açar. Müşteri yalnızca kendi cihazını, durumunu ve tarihleri görür. Her kaydın anahtarı veritabanında rastgele üretilir (`supabase/takip.sql`); kayıt numarasından tahmin edilemez.
 
 ## Kurulum sırası
 
@@ -13,7 +14,7 @@
 1. supabase.com'da hesap aç, **New project** de. Bölge olarak Frankfurt (Central EU) seç. Veritabanı şifresini bir yere not et.
 2. **Authentication > Users > Add user > Create new user**: dükkan için bir e-posta ve yeni bir şifre yaz (en az 6 karakter), **Auto Confirm User** işaretli olsun. Bu repo herkese açık olacağı için kişisel e-postanı değil, dükkana ayrı bir adres kullan.
 3. **Authentication > Sign In / Providers** bölümünde **Allow new users to sign up** seçeneğini kapat. Böylece başka kimse hesap açamaz.
-4. **SQL Editor**'e `supabase/kurulum.sql` dosyasının içeriğini yapıştır, iki yerdeki `DUKKAN_EPOSTASI` yazısını 2. adımdaki e-postayla değiştir ve **Run** de.
+4. **SQL Editor**'e `supabase/kurulum.sql` dosyasının içeriğini yapıştır, iki yerdeki `DUKKAN_EPOSTASI` yazısını 2. adımdaki e-postayla değiştir ve **Run** de. Ardından `supabase/takip.sql` dosyasını da aynı şekilde çalıştır (müşteri takip linki için).
 5. **Project Settings > API** bölümünden **Project URL** ve **anon public** anahtarını kopyala.
 
 ### GitHub

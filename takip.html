@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Cihaz Takibi</title>
+<style>
+  :root{
+    --ground:#F5F7F5; --surface:#FFFFFF; --surface-2:#EBF0EC;
+    --ink:#16211F; --ink-dim:#57665F; --ink-mute:#7C8A83; --line:#D7DFD9;
+    --accent:#DD7B34; --ready:#2A6B60; --done:#4550B0; --warn:#B94430;
+    color-scheme:light;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --ground:#101613; --surface:#181F1C; --surface-2:#202A25;
+      --ink:#E9EEEA; --ink-dim:#98A69E; --ink-mute:#7C8983; --line:#2B3733;
+      --accent:#EE9557; --ready:#57A896; --done:#98A2F5; --warn:#E27862;
+      color-scheme:dark;
+    }
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--ground);color:var(--ink);
+    font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;}
+  .wrap{max-width:460px;margin:0 auto;padding:28px 18px 40px;}
+  .shop{font-weight:700;font-size:20px;}
+  .sub{color:var(--ink-dim);font-size:14px;margin-top:2px;}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:20px;}
+  .device{font-size:19px;font-weight:600;}
+  .no{color:var(--ink-mute);font-size:13px;margin-top:2px;font-variant-numeric:tabular-nums;}
+  .now{margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--surface-2);font-weight:600;}
+  .now small{display:block;font-weight:400;color:var(--ink-dim);font-size:14px;margin-top:2px;}
+  .steps{list-style:none;margin:18px 0 0;padding:0;}
+  .steps li{position:relative;padding:0 0 18px 30px;color:var(--ink-mute);}
+  .steps li:last-child{padding-bottom:0;}
+  .steps li::before{content:"";position:absolute;left:6px;top:6px;width:12px;height:12px;border-radius:50%;
+    border:2px solid var(--line);background:var(--surface);}
+  .steps li::after{content:"";position:absolute;left:12px;top:22px;bottom:2px;width:2px;background:var(--line);}
+  .steps li:last-child::after{display:none;}
+  .steps li.done{color:var(--ink);}
+  .steps li.done::before{background:var(--c,var(--ready));border-color:var(--c,var(--ready));}
+  .steps li.done::after{background:var(--c,var(--ready));}
+  .steps li.cur{color:var(--ink);font-weight:600;}
+  .steps li.cur::before{background:var(--c,var(--accent));border-color:var(--c,var(--accent));
+    box-shadow:0 0 0 4px color-mix(in srgb, var(--c,var(--accent)) 25%, transparent);}
+  .steps .d{display:block;font-weight:400;font-size:13px;color:var(--ink-dim);}
+  .meta{margin-top:16px;font-size:14px;color:var(--ink-dim);border-top:1px solid var(--line);padding-top:12px;}
+  .call{display:block;margin-top:20px;text-align:center;padding:13px;border-radius:12px;
+    background:var(--accent);color:#fff;text-decoration:none;font-weight:600;}
+  .msg{text-align:center;color:var(--ink-dim);}
+  .msg h1{font-size:20px;color:var(--ink);margin:0 0 6px;}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="msg">Yükleniyor…</p></div>
+<script src="config.js"></script>
+<script>
+(function(){
+  "use strict";
+  var CFG = window.TAMIRHANE_CONFIG || {};
+  var app = document.getElementById("app");
+
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function fmt(iso){
+    if(!iso) return "";
+    var d = new Date(iso); if(isNaN(d)) return "";
+    return d.toLocaleDateString("tr-TR",{day:"numeric",month:"long",year:"numeric"}) + ", " +
+      d.toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"});
+  }
+  function telHref(p){
+    var d = String(p||"").replace(/\D/g,"");
+    if(d.indexOf("0") === 0) d = d.slice(1);
+    if(d.length === 10) d = "90" + d;
+    return d ? "tel:+" + d : "";
+  }
+
+  var NOW = {
+    beklemede:        ["Cihazınız servisimize teslim alındı.", "İnceleme sırası bekliyor. Hazır olduğunda size haber vereceğiz."],
+    tamirde:          ["Cihazınız onarımda.", "Tamamlandığında size haber vereceğiz."],
+    parca_bekleniyor: ["Parça bekleniyor.", "Gerekli parça sipariş edildi, gelir gelmez onarıma devam edeceğiz."],
+    hazir:            ["Cihazınız hazır.", "Dükkanımızdan teslim alabilirsiniz."],
+    teslim_edildi:    ["Cihazınız teslim edildi.", "Bizi tercih ettiğiniz için teşekkür ederiz."]
+  };
+
+  function shell(inner, d){
+    var shop = (d && d.dukkan) || "";
+    var phone = (d && d.telefon) || CFG.messagePhone || "";
+    var href = telHref(phone);
+    app.innerHTML =
+      (shop ? '<div class="shop">'+esc(shop)+'</div>' : '')+
+      '<div class="sub">Cihaz takibi</div>'+ inner +
+      (href ? '<a class="call" href="'+esc(href)+'">Bizi arayın: '+esc(phone)+'</a>' : '');
+  }
+
+  function fail(title, text){
+    shell('<div class="card msg"><h1>'+esc(title)+'</h1><p>'+esc(text)+'</p></div>', null);
+  }
+
+  function show(d){
+    document.title = (d.no ? d.no + " · " : "") + "Cihaz Takibi";
+    var st = NOW[d.durum] ? d.durum : "beklemede";
+    var parca = st === "parca_bekleniyor";
+    var steps = [
+      {k:"beklemede",     t:"Servise alındı", d:fmt(d.alindi)},
+      {k:"tamirde",       t:parca ? "Parça bekleniyor" : "Onarımda", c:parca ? "var(--warn)" : ""},
+      {k:"hazir",         t:"Hazır"},
+      {k:"teslim_edildi", t:"Teslim edildi", d:fmt(d.teslim)}
+    ];
+    var pos = {beklemede:0, tamirde:1, parca_bekleniyor:1, hazir:2, teslim_edildi:3}[st];
+    var list = steps.map(function(s, i){
+      var cls = i < pos ? "done" : (i === pos ? (i === 3 ? "done cur" : "cur") : "");
+      var color = i === pos && s.c ? ' style="--c:'+s.c+'"' : (i === 3 && pos === 3 ? ' style="--c:var(--done)"' : "");
+      return '<li class="'+cls+'"'+color+'>'+esc(s.t)+(s.d && i <= pos ? '<span class="d">'+esc(s.d)+'</span>' : '')+'</li>';
+    }).join("");
+    shell(
+      '<div class="card">'+
+        '<div class="device">'+esc(d.cihaz || "Cihazınız")+'</div>'+
+        (d.no ? '<div class="no">Kayıt no: '+esc(d.no)+'</div>' : '')+
+        '<div class="now">'+esc(NOW[st][0])+'<small>'+esc(NOW[st][1])+'</small></div>'+
+        '<ol class="steps">'+list+'</ol>'+
+        (d.guncelleme ? '<div class="meta">Son güncelleme: '+esc(fmt(d.guncelleme))+'</div>' : '')+
+      '</div>', d);
+  }
+
+  var key = new URLSearchParams(location.search).get("k") || "";
+  if(key.length < 16 || !CFG.supabaseUrl || !CFG.supabaseAnonKey){
+    fail("Kayıt bulunamadı", "Linki eksiksiz açtığınızdan emin olun ya da bizi arayın.");
+    return;
+  }
+  fetch(CFG.supabaseUrl.replace(/\/+$/,"") + "/rest/v1/rpc/takip_durumu", {
+    method:"POST",
+    headers:{"apikey":CFG.supabaseAnonKey, "Content-Type":"application/json", "Accept":"application/json"},
+    body:JSON.stringify({anahtar:key}),
+    cache:"no-store"
+  }).then(function(r){
+    if(!r.ok) throw new Error("http " + r.status);
+    return r.json();
+  }).then(function(d){
+    if(!d || typeof d !== "object" || !d.durum){
+      fail("Kayıt bulunamadı", "Bu linke ait bir servis kaydı yok. Bizi arayarak bilgi alabilirsiniz.");
+      return;
+    }
+    show(d);
+  }).catch(function(){
+    fail("Şu an gösterilemiyor", "Bağlantı kurulamadı. Biraz sonra sayfayı yenileyin ya da bizi arayın.");
+  });
+})();
+</script>
+</body>
+</html>

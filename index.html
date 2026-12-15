@@ -392,6 +392,7 @@
   var sb = null, session = null;
   var savingMode = "cloud";
   var synced = {};
+  var takipMap = {};  /* kayıt no -> müşteri takip anahtarı (veritabanı üretir) */
   var syncBusy = false, syncAgain = false, syncTimer = null, retryTimer = null;
 
   function stableStringify(v){
@@ -478,15 +479,16 @@
   function loadFromCloud(){
     var all = [], size = 1000;
     function page(from){
-      return sb.from(TABLE).select("id,tur,veri").order("id").range(from, from + size - 1).then(check).then(function(res){
+      return sb.from(TABLE).select("id,tur,veri,takip").order("id").range(from, from + size - 1).then(check).then(function(res){
         var data = res.data || [];
         all = all.concat(data);
         return data.length === size ? page(from + size) : all;
       });
     }
     return page(0).then(function(list){
-      var s = defaultState(), map = {};
+      var s = defaultState(), map = {}, tk = {};
       list.forEach(function(r){
+        if(r.takip) tk[r.id] = r.takip;
         if(r.tur === "ayarlar"){
           var v = r.veri || {};
           ["shopName","shopPhone","msgPhone","shopAddress","pickupDays","nextTicketNum"].forEach(function(k){ if(v[k] !== undefined) s[k] = v[k]; });
@@ -495,6 +497,7 @@
         map[r.id] = stableStringify({id:r.id, tur:r.tur, veri:r.veri});
       });
       synced = map;
+      takipMap = tk;
       return s;
     });
   }
@@ -1009,7 +1012,7 @@
         '</div>'+
         '<div class="modal-foot">'+
           (isNew?'':'<button class="btn-icon" id="tm-print" title="A4 servis fişi yazdır" aria-label="Yazdır">'+icon("printer")+'</button>')+
-          (isNew?'':'<button class="btn btn-wa btn-small" id="tm-wa" title="Müşteriye WhatsApp\'tan haber ver" aria-label="WhatsApp\'tan haber ver"'+(waNumber(t.customerPhone)?'':' disabled')+'>'+icon("whatsapp")+'<span class="wa-lbl">Haber ver</span></button>')+
+          (isNew&&readOnly?'':'<button class="btn btn-wa btn-small" id="tm-wa" title="'+(isNew?'Kaydı oluşturup müşteriye WhatsApp\'tan haber ver':'Müşteriye WhatsApp\'tan haber ver')+'" aria-label="WhatsApp\'tan haber ver"'+(waNumber(t.customerPhone)?'':' disabled')+'>'+icon("whatsapp")+'<span class="wa-lbl">Haber ver</span></button>')+
           (!isNew && !readOnly ? '<button class="btn btn-danger btn-small" id="tm-del">Sil</button>':'')+
           (readOnly?'<button class="btn btn-ghost" id="tm-close2">Kapat</button>':'<button class="btn btn-primary" id="tm-save">'+(isNew?"Kaydı Oluştur":"Kaydet")+'</button>')+
         '</div>'+
@@ -1110,7 +1113,12 @@
 
     var wa = document.getElementById("tm-wa");
     if(wa){
-      wa.addEventListener("click", function(){ readTicketForm(); openWhatsApp(draftTicket, isDirty()); });
+      wa.addEventListener("click", function(){
+        readTicketForm();
+        /* Yeni kayıtta önce kayıt oluşturulur, sonra mesaj seçimi açılır. */
+        if(!editingTicketId){ var saved = saveTicketForm(); if(saved) openWhatsApp(saved, false); return; }
+        openWhatsApp(draftTicket, isDirty());
+      });
       var waPh = document.getElementById("tm-phone");
       if(waPh) waPh.addEventListener("input", function(){ wa.disabled = !waNumber(waPh.value); });
     }
@@ -1131,14 +1139,13 @@
       });
     });
 
-    var save = document.getElementById("tm-save");
-    if(save) save.addEventListener("click", function(){
+    function saveTicketForm(){
       readTicketForm();
       var d = draftTicket;
       d.customerName = d.customerName.trim(); d.customerPhone = d.customerPhone.trim();
       d.deviceBrand = d.deviceBrand.trim(); d.deviceModel = d.deviceModel.trim();
       d.imei = (d.imei||"").trim(); d.issue = d.issue.trim(); d.notes = d.notes.trim();
-      if(!d.customerName || !d.deviceBrand){ toast("Müşteri adı ve cihaz markası gerekli."); return; }
+      if(!d.customerName || !d.deviceBrand){ toast("Müşteri adı ve cihaz markası gerekli."); return null; }
 
       var original = state.tickets.find(function(x){ return x.id===editingTicketId; });
       if(d.status === "teslim_edildi"){
@@ -1155,7 +1162,10 @@
       }
       if(!editingTicketId) clearDraft();
       closeModal(); saveState(); toast("Kaydedildi.");
-    });
+      return d;
+    }
+    var save = document.getElementById("tm-save");
+    if(save) save.addEventListener("click", function(){ saveTicketForm(); });
   }
 
   /* ---------------- A4 servis fişi ---------------- */
@@ -1529,7 +1539,36 @@
     {key:"teslim_edildi",    label:"Teslim edildi"}
   ];
 
-  function waTemplate(t, type){
+  /* Müşterinin yalnızca kendi cihazının durumunu gördüğü sayfa. Anahtar her kayıt
+     için veritabanında rastgele üretilir; kayıt numarasından tahmin edilemez. */
+  function trackUrl(token){
+    if(!token) return "";
+    var base = CFG.trackBase || (location.origin + location.pathname.replace(/[^\/]*$/, ""));
+    if(base.slice(-1) !== "/") base += "/";
+    return base + "takip.html?k=" + encodeURIComponent(token);
+  }
+
+  /* Anahtar elde yoksa (yeni kayıt) kayıt buluta gidene kadar birkaç kez sorar. */
+  function getTakip(id){
+    if(takipMap[id]) return Promise.resolve(takipMap[id]);
+    if(!sb || !session || !id) return Promise.resolve("");
+    var tries = 0;
+    function attempt(){
+      return sb.from(TABLE).select("takip").eq("id", id).maybeSingle().then(function(res){
+        var k = res && res.data && res.data.takip;
+        if(k){ takipMap[id] = k; return k; }
+        if(++tries >= 6) return "";
+        syncNow();
+        return new Promise(function(ok){ setTimeout(ok, 1000); }).then(attempt);
+      }, function(){
+        if(++tries >= 6) return "";
+        return new Promise(function(ok){ setTimeout(ok, 1500); }).then(attempt);
+      });
+    }
+    return attempt();
+  }
+
+  function waTemplate(t, type, link){
     type = type || t.status;
     var cihaz = [t.deviceBrand, t.deviceModel].map(function(x){ return String(x||"").trim(); }).filter(Boolean).join(" ");
     var cihazi = cihaz ? cihaz + " cihazınız" : "Cihazınız";
@@ -1540,6 +1579,7 @@
     var kayit = t.id ? " Kayıt no: " + t.id + "." : "";
     var tel = state.msgPhone || CFG.messagePhone || state.shopPhone || "";
     var imza = "\n\n" + (state.shopName || CFG.shopName || "") + (tel ? " · " + tel : "");
+    var takip = link ? "\n\nCihazınızın durumunu buradan takip edebilirsiniz:\n" + link : "";
     if(type === "hazir"){
       return selam + cihazin + " onarımı tamamlandı, teslim almak için sizi bekliyoruz." + kayit +
         (tutar ? " Tutar: " + fmtMoney(tutar) + "." : "") + imza;
@@ -1549,19 +1589,19 @@
       return selam + cihazin + " incelemesi tamamlandı." +
         (ariza ? " Tespit: " + ariza + "." : "") +
         " Onarım ücreti " + (tutar ? fmtMoney(tutar) : "… ₺") + " olacaktır." +
-        " Onaylıyorsanız bu mesaja \"Onaylıyorum\" yazmanız yeterli, onayınızla işleme başlayacağız." + kayit + imza;
+        " Onaylıyorsanız bu mesaja \"Onaylıyorum\" yazmanız yeterli, onayınızla işleme başlayacağız." + kayit + takip + imza;
     }
     if(type === "teslim_edildi"){
       return selam + cihazi + " teslim edilmiştir. Bizi tercih ettiğiniz için teşekkür ederiz." + imza;
     }
     if(type === "parca_bekleniyor"){
-      return selam + cihazi + " için gerekli parça sipariş edildi. Parça gelir gelmez işleme alıp sizi bilgilendireceğiz." + kayit + imza;
+      return selam + cihazi + " için gerekli parça sipariş edildi. Parça gelir gelmez işleme alıp sizi bilgilendireceğiz." + kayit + takip + imza;
     }
     if(type === "tamirde"){
-      return selam + cihazi + " onarıma alınmıştır. Tamamlandığında sizi bilgilendireceğiz." + kayit + imza;
+      return selam + cihazi + " onarıma alınmıştır. Tamamlandığında sizi bilgilendireceğiz." + kayit + takip + imza;
     }
-    return selam + cihazi + " servisimize teslim alınmıştır." + kayit +
-      " İnceleme sonrası fiyat bilgisi için size ulaşacağız." + imza;
+    return selam + cihazi + " servisimize teslim alınmıştır. Hazır olduğunda size geri dönüş sağlanacaktır." + kayit +
+      takip + imza;
   }
 
   function isMobileDevice(){ return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent||""); }
@@ -1580,7 +1620,8 @@
         '<p style="margin-bottom:12px;">'+esc(t.customerName)+' · +'+esc(num)+'</p>'+
         (unsaved ? '<div class="wa-note">Bu kayıttaki değişiklikler henüz kaydedilmedi. Mesajdan sonra Kaydet\'e basmayı unutma.</div>' : '')+
         '<div class="field"><label>Hangi mesaj?</label><div class="wa-types" id="wa-types">'+chips+'</div></div>'+
-        '<div class="field"><textarea id="wa-text" style="min-height:150px;">'+esc(waTemplate(t, startType))+'</textarea></div>'+
+        '<div class="field"><textarea id="wa-text" style="min-height:170px;">'+esc(waTemplate(t, startType, trackUrl(takipMap[t.id])))+'</textarea>'+
+          '<div class="field-hint" id="wa-track"></div></div>'+
         '<div class="wa-actions">'+
           '<button class="btn btn-ghost" id="wa-close">Kapat</button>'+
           (isMobileDevice() ? '<a class="btn btn-ghost" id="wa-sms" href="#">SMS</a>' : '')+
@@ -1595,14 +1636,31 @@
       link.href = "https://wa.me/"+num+"?text="+encodeURIComponent(ta.value);
       if(sms) sms.href = "sms:+"+num+"?&body="+encodeURIComponent(ta.value);
     }
+    var curType = startType, trackLink = trackUrl(takipMap[t.id]);
+    var hint = document.getElementById("wa-track");
+    function setHint(){
+      if(trackLink) hint.innerHTML = 'Takip linki: <a href="'+esc(trackLink)+'" target="_blank" rel="noopener">müşterinin göreceği sayfayı aç</a>';
+      else hint.textContent = "Takip linki hazırlanıyor…";
+    }
+    setHint();
     sync();
     ta.addEventListener("input", sync);
     ov.querySelectorAll(".wa-type").forEach(function(b){
       b.addEventListener("click", function(){
         ov.querySelectorAll(".wa-type").forEach(function(x){ x.classList.toggle("active", x === b); });
-        ta.value = waTemplate(t, b.dataset.type); sync();
+        curType = b.dataset.type;
+        ta.value = waTemplate(t, curType, trackLink); sync();
       });
     });
+    if(!trackLink){
+      getTakip(t.id).then(function(k){
+        if(!document.body.contains(ov)) return;
+        if(!k){ hint.textContent = "Takip linki şu an alınamadı; mesaj linksiz gidecek."; return; }
+        var before = waTemplate(t, curType, "");
+        trackLink = trackUrl(k); setHint();
+        if(ta.value === before){ ta.value = waTemplate(t, curType, trackLink); sync(); }
+      });
+    }
     function close(){ ov.remove(); }
     document.getElementById("wa-close").addEventListener("click", close);
     link.addEventListener("click", function(){ setTimeout(close, 400); });
